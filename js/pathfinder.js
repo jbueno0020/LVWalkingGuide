@@ -20,28 +20,63 @@ class StripPathfinder {
     }
 
     for (const conn of this.data.connections) {
-      // Add bidirectional edges (unless it's a one-way tram)
-      if (graph[conn.from]) {
-        graph[conn.from].push({
-          to: conn.to,
+      const add = (from, to) => {
+        graph[from].push({
+          to,
           weight: conn.walkMinutes,
-          connection: conn,
+          connection: this._orient(conn, from, to),
         });
-      }
-      if (graph[conn.to]) {
-        graph[conn.to].push({
-          to: conn.from,
-          weight: conn.walkMinutes,
-          connection: conn,
-        });
-      }
+      };
+      add(conn.from, conn.to);
+      if (!conn.oneWay) add(conn.to, conn.from);
     }
 
     return graph;
   }
 
+  // Instructions belong to a direction of travel, even on a two-way path.
+  _orient(conn, from, to) {
+    const leg = { ...conn, from, to };
+    const start = this.data.hotels.find(h => h.id === from);
+    const end = this.data.hotels.find(h => h.id === to);
+    const heading = end.lat > start.lat ? "north" : "south";
+    if (conn.type === "pedestrian_bridge") {
+      const across = start.side === end.side ? heading : end.side;
+      leg.directions = [
+        `At ${start.name}, follow signs to the pedestrian bridge. Use the escalator or elevator to reach bridge level.`,
+        `Cross ${across} toward ${end.name} and follow the entrance signs at the landing.`,
+      ];
+    } else if (conn.type === "monorail") {
+      const station = id => this.data.monorail.stations.find(s => s.id === id);
+      leg.description = `${station(from).name} → ${station(to).name}`;
+      leg.directions = [
+        station(from).boarding,
+        `Use a valid ticket and board the ${heading}bound train toward ${heading === "north" ? "SAHARA" : "MGM Grand"}.`,
+        `Get off at ${station(to).name} and follow signs for ${end.name}.`,
+      ];
+    } else if (from !== conn.from && conn.directions) {
+      if (conn.type === "sidewalk") {
+        leg.description = `Walk ${heading} on the ${start.side} side of Las Vegas Boulevard.`;
+        leg.directions = [
+          `From ${start.name}, follow signs to the Strip sidewalk.`,
+          `Continue toward ${end.name}. Use signed pedestrian crossings at intersections.`,
+        ];
+      } else if (conn.type === "free_tram") {
+        const aria = conn.rideName === "Aria Express";
+        leg.description = aria ? "Ride the ARIA Express toward Bellagio." : "Take the express tram to Mandalay Bay.";
+        leg.directions = aria
+          ? ["Follow tram signs to the shared ARIA / Park MGM platform.", "Ride past Crystals to Bellagio / Vdara and follow signs to Bellagio."]
+          : ["Follow free tram signs at Excalibur.", "Board for Mandalay Bay. The express skips Luxor."];
+      } else {
+        leg.description = `Follow indoor signs for ${end.name}.`;
+        leg.directions = [conn.reverseHint, `Continue through the connecting corridor into ${end.name}.`].filter(Boolean);
+      }
+    }
+    return leg;
+  }
+
   /**
-   * Find the shortest path between two locations.
+   * Find the preferred path between two locations.
    *
    * @param {string} fromId - Starting hotel ID
    * @param {string} toId - Destination hotel ID
@@ -56,8 +91,10 @@ class StripPathfinder {
       useMonorail = true,
       useTrams = true,
       preferIndoor = false,
+      easiest = true,
     } = options;
 
+    if (!Object.hasOwn(this.graph, fromId) || !Object.hasOwn(this.graph, toId)) return null;
     if (fromId === toId) {
       return { steps: [], totalMinutes: 0, from: fromId, to: toId };
     }
@@ -95,9 +132,17 @@ class StripPathfinder {
 
         let weight = edge.weight;
 
-        // If preferring indoor, penalize outdoor sidewalk connections
-        if (preferIndoor && edge.connection.type === "sidewalk") {
-          weight = weight * 1.5;
+        // These are ranking preferences only. Keep the ETA in real minutes.
+        const type = edge.connection.type;
+        if (easiest) {
+          weight += 1; // Another set of signs to navigate
+          if (type === "sidewalk") weight += 3;
+          if (type === "pedestrian_bridge") weight += 4;
+          if (type === "free_tram") weight += 5;
+          if (type === "monorail") weight += 10;
+        }
+        if (preferIndoor && (type === "sidewalk" || type === "pedestrian_bridge")) {
+          weight += edge.weight + 4;
         }
 
         const newDist = distances[current.id] + weight;
@@ -128,7 +173,7 @@ class StripPathfinder {
 
     return {
       steps,
-      totalMinutes: Math.round(distances[toId]),
+      totalMinutes: steps.reduce((sum, step) => sum + step.connection.walkMinutes, 0),
       from: fromId,
       to: toId,
     };
@@ -265,7 +310,7 @@ class StripPathfinder {
     let minDist = Infinity;
 
     for (const hotel of this.data.hotels) {
-      if (!hotel.lat || !hotel.lng) continue;
+      if (!hotel.lat || !hotel.lng || hotel.closed) continue;
       const dist = StripPathfinder._haversine(lat, lng, hotel.lat, hotel.lng);
       if (dist < minDist) {
         minDist = dist;

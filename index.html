@@ -18,7 +18,7 @@
 
   <header class="site-header">
     <h1>Las Vegas Strip Walking Guide</h1>
-    <p>Navigate the Strip on foot &mdash; hotel to hotel, the smart way</p>
+    <p>Find indoor shortcuts, pedestrian bridges and free trams between resorts.</p>
   </header>
 
   <main class="container">
@@ -52,10 +52,18 @@
         <button class="add-stop-btn" id="add-stop-btn">+ Add Stop</button>
       </div>
 
+      <div class="route-mode" role="radiogroup" aria-label="Route priority">
+        <label><input type="radio" name="priority" id="easiest" checked>
+          <span><strong>Easiest</strong>Favors indoor walks and fewer crossings</span>
+        </label>
+        <label><input type="radio" name="priority" id="fastest">
+          <span><strong>Fastest</strong>Favors shorter estimated travel time</span>
+        </label>
+      </div>
       <div class="route-options">
         <label>
-          <input type="checkbox" id="opt-monorail" checked>
-          Use Monorail ($5/ride)
+          <input type="checkbox" id="opt-monorail">
+          Allow paid monorail
         </label>
         <label>
           <input type="checkbox" id="opt-trams" checked>
@@ -67,7 +75,7 @@
         </label>
       </div>
 
-      <button class="find-btn" id="find-route-btn">Find Best Route</button>
+      <button class="find-btn" id="find-route-btn">Get directions</button>
 
       <!-- Route action buttons -->
       <div class="route-actions" id="route-actions" style="display:none;">
@@ -79,7 +87,7 @@
         </button>
       </div>
 
-      <div id="route-results"></div>
+      <div id="route-results" aria-live="polite"></div>
     </section>
 
     <!-- Saved Routes -->
@@ -98,6 +106,7 @@
       </nav>
 
       <div class="tab-panel active" id="tab-interactive-map">
+        <p class="guide-note">Lines show the order of stops. Use the step directions for entrances and crossings.</p>
         <div id="leaflet-map"></div>
       </div>
 
