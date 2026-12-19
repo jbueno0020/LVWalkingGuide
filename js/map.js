@@ -67,7 +67,7 @@ class StripMap {
 
   _addHotelMarkers() {
     for (const hotel of this.data.hotels) {
-      if (!hotel.lat || !hotel.lng) continue;
+      if (!hotel.lat || !hotel.lng || hotel.closed) continue;
 
       const icon = this._createHotelIcon(hotel, false);
       const marker = L.marker([hotel.lat, hotel.lng], { icon })
@@ -165,7 +165,7 @@ class StripMap {
       ).addTo(this.map);
 
       const label = StripPathfinder.connectionLabel(conn.type);
-      line.bindTooltip(`${label}: ${fromHotel.name} ↔ ${toHotel.name}`, {
+      line.bindTooltip(`${label}: ${fromHotel.name} ${conn.oneWay ? "→" : "↔"} ${toHotel.name}`, {
         sticky: true,
         className: "connection-tooltip",
       });
@@ -399,6 +399,7 @@ class StripMap {
     const select = document.getElementById("from-select");
     if (select) {
       select.value = hotelId;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
       this.map.closePopup();
     }
   }
@@ -407,6 +408,7 @@ class StripMap {
     const select = document.getElementById("to-select");
     if (select) {
       select.value = hotelId;
+      select.dispatchEvent(new Event("change", { bubbles: true }));
       this.map.closePopup();
     }
   }

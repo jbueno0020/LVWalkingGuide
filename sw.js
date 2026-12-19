@@ -1,4 +1,4 @@
-const CACHE_NAME = "lv-strip-guide-v1";
+const CACHE_NAME = "lv-strip-guide-v2";
 const ASSETS = [
   "./index.html",
   "./css/style.css",

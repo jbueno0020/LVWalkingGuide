@@ -1316,3 +1316,53 @@ body {
     font-size: 0.8rem;
   }
 }
+
+.route-mode {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .6rem;
+  margin-top: 1rem;
+}
+
+.route-mode label {
+  display: flex;
+  align-items: baseline;
+  gap: .55rem;
+  padding: .75rem;
+  border: 1px solid #494964;
+  border-radius: 10px;
+  cursor: pointer;
+  color: #c5c5d5;
+  font-size: .84rem;
+  line-height: 1.4;
+}
+
+.route-mode input { accent-color: var(--gold); }
+.route-mode strong { display: block; font-size: 1rem; margin-bottom: .2rem; }
+.route-mode label:has(:checked) {
+  background: #302c29;
+  border-color: var(--gold);
+  color: var(--gold-light);
+}
+.guide-note, .maps-note {
+  display: block;
+  color: #c5c5d5;
+  font-size: .85rem;
+  margin: .6rem 0 1rem;
+}
+.guide-note strong { color: var(--gold-light); }
+.maps-link {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: .4rem .8rem;
+  margin-top: .6rem;
+  background: #173950;
+  color: #bce9ff;
+  font-size: .9rem;
+  font-weight: 600;
+  border-radius: 8px;
+}
+.maps-note { margin: .35rem 0; }
+.step-header { flex-wrap: wrap; }
+.step-details, .input-group { min-width: 0; }

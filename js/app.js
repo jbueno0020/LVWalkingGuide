@@ -12,6 +12,7 @@ document.addEventListener("DOMContentLoaded", () => {
   const findRouteBtn = document.getElementById("find-route-btn");
   const optMonorail = document.getElementById("opt-monorail");
   const optTrams = document.getElementById("opt-trams");
+  const easiest = document.getElementById("easiest");
   const optIndoor = document.getElementById("opt-indoor");
   const routeResults = document.getElementById("route-results");
   const stripMap = document.getElementById("strip-map");
@@ -32,12 +33,15 @@ document.addEventListener("DOMContentLoaded", () => {
   let currentMultiRoute = null;
 
   // Initialize interactive Leaflet map
-  const interactiveMap = new StripMap("leaflet-map", STRIP_DATA, pathfinder);
+  const interactiveMap = window.L ? new StripMap("leaflet-map", STRIP_DATA, pathfinder) : null;
+  if (!interactiveMap) {
+    document.getElementById("leaflet-map").replaceWith("Map unavailable. See Strip Layout or use the written directions above.");
+  }
   stripMapInstance = interactiveMap;
 
   // Populate dropdowns with hotels sorted north to south
   const sortedHotels = [...STRIP_DATA.hotels]
-    .filter((h) => h.gaming || h.id === "fashion-show" || h.id === "crystals")
+    .filter((h) => !h.closed)
     .sort((a, b) => a.position - b.position);
 
   function populateSelect(select, includeEmpty = true) {
@@ -68,8 +72,21 @@ document.addEventListener("DOMContentLoaded", () => {
   populateSelect(fromSelect);
   populateSelect(toSelect);
 
+  function clearResults() {
+    routeResults.replaceChildren();
+    routeActions.style.display = "none";
+    interactiveMap?.clearRoute();
+    document.querySelectorAll(".map-hotel").forEach(el =>
+      el.classList.remove("route-highlight", "route-start", "route-end"));
+    saveBtn.querySelector("span").textContent = "☆";
+  }
+  document.querySelector(".route-finder").addEventListener("change", clearResults);
+
   // Swap button
   swapBtn.addEventListener("click", () => {
+    clearResults();
+    waypoints.reverse();
+    rebuildWaypoints();
     const temp = fromSelect.value;
     fromSelect.value = toSelect.value;
     toSelect.value = temp;
@@ -106,6 +123,7 @@ document.addEventListener("DOMContentLoaded", () => {
     removeBtn.textContent = "\u00D7";
     removeBtn.title = "Remove stop";
     removeBtn.addEventListener("click", () => {
+      clearResults();
       waypoints.splice(index, 1);
       rebuildWaypoints();
     });
@@ -141,6 +159,7 @@ document.addEventListener("DOMContentLoaded", () => {
         const nearest = pathfinder.findNearestHotel(latitude, longitude);
 
         if (nearest) {
+          clearResults();
           fromSelect.value = nearest.hotel.id;
           const distFt = Math.round(nearest.distanceMiles * 5280);
           showNotification(
@@ -182,6 +201,7 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     const options = {
+      easiest: easiest.checked,
       useMonorail: optMonorail.checked,
       useTrams: optTrams.checked,
       preferIndoor: optIndoor.checked,
@@ -205,7 +225,7 @@ document.addEventListener("DOMContentLoaded", () => {
       renderMultiStopRoute(multiRoute);
 
       // Show the first segment on the map, then fit all
-      interactiveMap.showMultiStopRoute(multiRoute);
+      interactiveMap?.showMultiStopRoute(multiRoute);
     } else {
       // Single A→B route
       const route = pathfinder.findRoute(fromId, toId, options);
@@ -220,7 +240,7 @@ document.addEventListener("DOMContentLoaded", () => {
       currentMultiRoute = null;
       renderRoute(route);
       highlightRouteOnMap(route);
-      interactiveMap.showRoute(route);
+      interactiveMap?.showRoute(route);
     }
 
     routeActions.style.display = "flex";
@@ -236,6 +256,17 @@ document.addEventListener("DOMContentLoaded", () => {
     return miles.toFixed(2) + " mi";
   }
 
+  function routeNotes(steps) {
+    const minutes = type => steps.reduce((sum, step) =>
+      sum + (step.connection.type === type ? step.connection.walkMinutes : 0), 0);
+    const outside = minutes("sidewalk") + minutes("pedestrian_bridge");
+    const rides = minutes("free_tram") + minutes("monorail");
+    return `<div class="guide-note">
+      <strong>${easiest.checked ? "Easiest" : "Fastest"} · ${minutes("indoor_walkway")} min indoors · ${outside} min on sidewalks &amp; bridges${rides ? " · " + rides + " min riding" : ""}</strong>
+      <p>Times are estimates. Distances are straight lines between stops.${rides ? " Allow extra time to reach platforms and wait. Check service before boarding." : ""}</p>
+    </div>`;
+  }
+
   function renderRoute(route) {
     const fromHotel = STRIP_DATA.hotels.find((h) => h.id === route.from);
     const toHotel = STRIP_DATA.hotels.find((h) => h.id === route.to);
@@ -249,6 +280,7 @@ document.addEventListener("DOMContentLoaded", () => {
           <span class="route-steps">${route.steps.length} step${route.steps.length !== 1 ? "s" : ""}</span>
         </div>
       </div>
+      ${routeNotes(route.steps)}
       <div class="route-steps-list">
     `;
 
@@ -281,6 +313,7 @@ document.addEventListener("DOMContentLoaded", () => {
       </div>
     `;
 
+    html += routeNotes(multiRoute.segments.flatMap(segment => segment.steps));
     multiRoute.segments.forEach((segment, segIdx) => {
       const fromHotel = STRIP_DATA.hotels.find((h) => h.id === segment.from);
       const toHotel = STRIP_DATA.hotels.find((h) => h.id === segment.to);
@@ -311,6 +344,15 @@ document.addEventListener("DOMContentLoaded", () => {
     const label = StripPathfinder.connectionLabel(step.connection.type);
     const typeClass = step.connection.type.replace("_", "-");
 
+    const outdoor = ["sidewalk", "pedestrian_bridge"].includes(step.connection.type);
+    const maps = new URL("https://www.google.com/maps/dir/");
+    maps.search = new URLSearchParams({
+      api: "1",
+      origin: fromName + ", Las Vegas, NV",
+      destination: toName + ", Las Vegas, NV",
+      travelmode: "walking",
+    });
+
     const directionsHtml = step.connection.directions
       ? `<ol class="step-directions">${step.connection.directions.map((d) => `<li>${d}</li>`).join("")}</ol>`
       : "";
@@ -327,6 +369,8 @@ document.addEventListener("DOMContentLoaded", () => {
           <div class="step-from-to">${fromName} &rarr; ${toName}</div>
           <div class="step-description">${step.connection.description}</div>
           ${directionsHtml}
+          ${outdoor ? `<a class="maps-link" href="${maps.href}" target="_blank" rel="noopener noreferrer">Walk in Google Maps ↗</a>
+            <small class="maps-note">Maps may suggest a different entrance or crossing. Follow posted signs.</small>` : ""}
           ${step.connection.cost ? `<div class="step-cost">Cost: $${step.connection.cost}</div>` : ""}
           ${step.connection.hours ? `<div class="step-hours">Hours: ${step.connection.hours}</div>` : ""}
         </div>
@@ -343,7 +387,7 @@ document.addEventListener("DOMContentLoaded", () => {
       document.getElementById(btn.dataset.tab).classList.add("active");
 
       if (btn.dataset.tab === "tab-interactive-map") {
-        setTimeout(() => interactiveMap.invalidateSize(), 100);
+        setTimeout(() => interactiveMap?.invalidateSize(), 100);
       }
     });
   });
@@ -436,7 +480,8 @@ document.addEventListener("DOMContentLoaded", () => {
     if (validWaypoints.length > 0) {
       parts.push(`via=${validWaypoints.join(",")}`);
     }
-    if (!optMonorail.checked) parts.push("monorail=0");
+    parts.push(`priority=${easiest.checked ? "easy" : "fast"}`);
+    parts.push(`monorail=${Number(optMonorail.checked)}`);
     if (!optTrams.checked) parts.push("trams=0");
     if (optIndoor.checked) parts.push("indoor=1");
 
@@ -455,13 +500,15 @@ document.addEventListener("DOMContentLoaded", () => {
     fromSelect.value = fromId;
     toSelect.value = toId;
 
-    if (params.get("monorail") === "0") optMonorail.checked = false;
-    if (params.get("trams") === "0") optTrams.checked = false;
-    if (params.get("indoor") === "1") optIndoor.checked = true;
+    // Legacy links used fastest routing with the monorail enabled.
+    document.getElementById(params.get("priority") === "easy" ? "easiest" : "fastest").checked = true;
+    optMonorail.checked = params.get("monorail") !== "0";
+    optTrams.checked = params.get("trams") !== "0";
+    optIndoor.checked = params.get("indoor") === "1";
 
     const via = params.get("via");
     if (via) {
-      const stops = via.split(",").filter((s) => s);
+      const stops = via.split(",").filter(id => sortedHotels.some(h => h.id === id));
       for (const stop of stops) {
         addWaypoint(stop);
       }
