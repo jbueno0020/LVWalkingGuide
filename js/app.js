@@ -35,6 +35,7 @@ document.addEventListener("DOMContentLoaded", () => {
   // Initialize interactive Leaflet map
   const interactiveMap = window.L ? new StripMap("leaflet-map", STRIP_DATA, pathfinder) : null;
   if (!interactiveMap) {
+    document.getElementById("walk-summary").hidden = true;
     document.getElementById("leaflet-map").replaceWith("Map unavailable. See Strip Layout or use the written directions above.");
   }
   stripMapInstance = interactiveMap;
@@ -224,7 +225,6 @@ document.addEventListener("DOMContentLoaded", () => {
       currentRoute = null;
       renderMultiStopRoute(multiRoute);
 
-      // Show the first segment on the map, then fit all
       interactiveMap?.showMultiStopRoute(multiRoute);
     } else {
       // Single A→B route
@@ -235,7 +235,6 @@ document.addEventListener("DOMContentLoaded", () => {
         routeActions.style.display = "none";
         return;
       }
-      route.distance = pathfinder._estimateDistance(route);
       currentRoute = route;
       currentMultiRoute = null;
       renderRoute(route);
@@ -244,17 +243,18 @@ document.addEventListener("DOMContentLoaded", () => {
     }
 
     routeActions.style.display = "flex";
+    routeResults.querySelectorAll(".show-path").forEach((button,index) => {
+      button.addEventListener("click", () => {
+        document.querySelector('[data-tab="tab-interactive-map"]').click();
+        interactiveMap.invalidateSize();
+        interactiveMap.focusStep(index);
+        document.getElementById("walk-summary").scrollIntoView({block:"start"});
+      });
+    });
 
     // Switch to interactive map tab
     document.querySelector('[data-tab="tab-interactive-map"]').click();
   });
-
-  function formatDistance(miles) {
-    if (miles < 0.1) {
-      return Math.round(miles * 5280) + " ft";
-    }
-    return miles.toFixed(2) + " mi";
-  }
 
   function routeNotes(steps) {
     const minutes = type => steps.reduce((sum, step) =>
@@ -263,7 +263,7 @@ document.addEventListener("DOMContentLoaded", () => {
     const rides = minutes("free_tram") + minutes("monorail");
     return `<div class="guide-note">
       <strong>${easiest.checked ? "Easiest" : "Fastest"} · ${minutes("indoor_walkway")} min indoors · ${outside} min on sidewalks &amp; bridges${rides ? " · " + rides + " min riding" : ""}</strong>
-      <p>Times are estimates. Distances are straight lines between stops.${rides ? " Allow extra time to reach platforms and wait. Check service before boarding." : ""}</p>
+      <p>Times are estimates. Map distances cover mapped walking paths only.${rides ? " Allow extra time to reach platforms and wait. Check service before boarding." : ""}</p>
     </div>`;
   }
 
@@ -276,7 +276,7 @@ document.addEventListener("DOMContentLoaded", () => {
         <h3>${fromHotel.name} &rarr; ${toHotel.name}</h3>
         <div class="route-summary">
           <span class="route-time">${route.totalMinutes} min</span>
-          <span class="route-distance">${formatDistance(route.distance)}</span>
+
           <span class="route-steps">${route.steps.length} step${route.steps.length !== 1 ? "s" : ""}</span>
         </div>
       </div>
@@ -307,7 +307,7 @@ document.addEventListener("DOMContentLoaded", () => {
         <h3>Multi-Stop Itinerary (${multiRoute.stops.length} stops)</h3>
         <div class="route-summary">
           <span class="route-time">${multiRoute.totalMinutes} min total</span>
-          <span class="route-distance">${formatDistance(multiRoute.totalDistance)}</span>
+
           <span class="route-steps">${multiRoute.totalSteps} step${multiRoute.totalSteps !== 1 ? "s" : ""}</span>
         </div>
       </div>
@@ -322,7 +322,7 @@ document.addEventListener("DOMContentLoaded", () => {
         <div class="segment-header">
           <span class="segment-label">Leg ${segIdx + 1}</span>
           <span class="segment-route">${fromHotel.name} &rarr; ${toHotel.name}</span>
-          <span class="segment-stats">${segment.totalMinutes} min &middot; ${formatDistance(segment.distance)}</span>
+          <span class="segment-stats">${segment.totalMinutes} min</span>
         </div>
         <div class="route-steps-list">
       `;
@@ -369,6 +369,13 @@ document.addEventListener("DOMContentLoaded", () => {
           <div class="step-from-to">${fromName} &rarr; ${toName}</div>
           <div class="step-description">${step.connection.description}</div>
           ${directionsHtml}
+          ${interactiveMap ? '<button type="button" class="maps-link show-path">Show on map</button>' : ""}
+          <details class="plan-links"><summary>Find resort floor maps</summary>
+          ${[step.from,step.to].map(id => {
+            const name = pathfinder._hotelName(id);
+            const query = encodeURIComponent(name + " Las Vegas official resort property map PDF");
+            return `<a class="plan-search" target="_blank" rel="noopener noreferrer" href="https://www.google.com/search?q=${query}">Find ${name} floor map ↗</a>`;
+          }).join("")}</details>
           ${outdoor ? `<a class="maps-link" href="${maps.href}" target="_blank" rel="noopener noreferrer">Walk in Google Maps ↗</a>
             <small class="maps-note">Maps may suggest a different entrance or crossing. Follow posted signs.</small>` : ""}
           ${step.connection.cost ? `<div class="step-cost">Cost: $${step.connection.cost}</div>` : ""}

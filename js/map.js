@@ -1,7 +1,7 @@
 /**
  * Las Vegas Strip Walking Guide - Interactive Map
  *
- * Leaflet-based map showing hotels, connections, and animated routes.
+ * Leaflet map of properties and connected pedestrian paths.
  */
 
 class StripMap {
@@ -9,16 +9,17 @@ class StripMap {
     this.data = data;
     this.pathfinder = pathfinder;
     this.markers = {};
-    this.connectionLines = [];
-    this.routeLines = [];
-    this.routeMarkers = [];
+    this.summary = document.getElementById("walk-summary");
+    this.selector = document.getElementById("walk-step");
+    this.selector.addEventListener("change", () => this.drawSteps());
+    this.steps = [];
 
     // Center of the Strip (approx Flamingo Rd & LV Blvd)
     this.map = L.map(containerId, {
       center: [36.1155, -115.1725],
       zoom: 15,
       minZoom: 13,
-      maxZoom: 18,
+      maxZoom: 19,
       zoomControl: true,
     });
 
@@ -30,8 +31,7 @@ class StripMap {
     }).addTo(this.map);
 
     this._addHotelMarkers();
-    this._addConnectionLines();
-    this._addLegend();
+    this.layer = L.layerGroup().addTo(this.map);
   }
 
   _getMarkerColor(hotel) {
@@ -125,274 +125,129 @@ class StripMap {
     }
   }
 
-  _getConnectionLineStyle(type) {
-    switch (type) {
-      case "indoor_walkway":
-        return { color: "#27ae60", weight: 3, opacity: 0.6, dashArray: null };
-      case "pedestrian_bridge":
-        return { color: "#e67e22", weight: 3, opacity: 0.6, dashArray: "8, 6" };
-      case "free_tram":
-        return { color: "#8e44ad", weight: 3, opacity: 0.6, dashArray: "4, 8" };
-      case "monorail":
-        return { color: "#2980b9", weight: 3, opacity: 0.5, dashArray: "12, 6" };
-      case "sidewalk":
-        return { color: "#555", weight: 1.5, opacity: 0.3, dashArray: "2, 4" };
-      default:
-        return { color: "#888", weight: 1, opacity: 0.3 };
-    }
-  }
-
-  _addConnectionLines() {
-    // Group connections to avoid duplicates
-    const drawn = new Set();
-
-    for (const conn of this.data.connections) {
-      const key = [conn.from, conn.to].sort().join("-") + "-" + conn.type;
-      if (drawn.has(key)) continue;
-      drawn.add(key);
-
-      const fromHotel = this.data.hotels.find((h) => h.id === conn.from);
-      const toHotel = this.data.hotels.find((h) => h.id === conn.to);
-      if (!fromHotel?.lat || !toHotel?.lat) continue;
-
-      // Skip sidewalk lines by default (too cluttered)
-      if (conn.type === "sidewalk") continue;
-
-      const style = this._getConnectionLineStyle(conn.type);
-      const line = L.polyline(
-        [[fromHotel.lat, fromHotel.lng], [toHotel.lat, toHotel.lng]],
-        style
-      ).addTo(this.map);
-
-      const label = StripPathfinder.connectionLabel(conn.type);
-      line.bindTooltip(`${label}: ${fromHotel.name} ${conn.oneWay ? "→" : "↔"} ${toHotel.name}`, {
-        sticky: true,
-        className: "connection-tooltip",
-      });
-
-      this.connectionLines.push(line);
-    }
-  }
-
-  _addLegend() {
-    const legend = L.control({ position: "bottomright" });
-
-    legend.onAdd = () => {
-      const div = L.DomUtil.create("div", "map-legend");
-      div.innerHTML = `
-        <h4>Connections</h4>
-        <div class="legend-row"><span class="legend-line" style="background:#27ae60"></span> Indoor Walkway</div>
-        <div class="legend-row"><span class="legend-line dashed" style="background:#e67e22"></span> Pedestrian Bridge</div>
-        <div class="legend-row"><span class="legend-line dashed-short" style="background:#8e44ad"></span> Free Tram</div>
-        <div class="legend-row"><span class="legend-line dashed-long" style="background:#2980b9"></span> Monorail ($)</div>
-        <h4>Zones</h4>
-        <div class="legend-row"><span class="legend-dot" style="background:#3498db"></span> North Strip</div>
-        <div class="legend-row"><span class="legend-dot" style="background:#c8a84e"></span> Mid Strip</div>
-        <div class="legend-row"><span class="legend-dot" style="background:#e94560"></span> South Strip</div>
-      `;
-      return div;
-    };
-
-    legend.addTo(this.map);
-  }
-
-  /**
-   * Display a route on the map with animated step-by-step segments.
-   */
   showRoute(route) {
-    this.clearRoute();
-
-    if (!route || route.steps.length === 0) return;
-
-    const allPoints = [];
-
-    // Collect all hotel IDs in the route
-    const routeHotelIds = new Set();
-    routeHotelIds.add(route.from);
-    routeHotelIds.add(route.to);
-    for (const step of route.steps) {
-      routeHotelIds.add(step.from);
-      routeHotelIds.add(step.to);
-    }
-
-    // Draw each step as a colored line
-    route.steps.forEach((step, index) => {
-      const fromHotel = this.data.hotels.find((h) => h.id === step.from);
-      const toHotel = this.data.hotels.find((h) => h.id === step.to);
-      if (!fromHotel?.lat || !toHotel?.lat) return;
-
-      const from = [fromHotel.lat, fromHotel.lng];
-      const to = [toHotel.lat, toHotel.lng];
-
-      if (index === 0) allPoints.push(from);
-      allPoints.push(to);
-
-      // White outline for visibility
-      const outline = L.polyline([from, to], {
-        color: "#ffffff",
-        weight: 8,
-        opacity: 0.3,
-      }).addTo(this.map);
-      this.routeLines.push(outline);
-
-      // Colored route line
-      const style = this._getConnectionLineStyle(step.connection.type);
-      const routeLine = L.polyline([from, to], {
-        color: style.color,
-        weight: 6,
-        opacity: 0.9,
-        dashArray: style.dashArray,
-      }).addTo(this.map);
-
-      const label = StripPathfinder.connectionLabel(step.connection.type);
-      routeLine.bindTooltip(
-        `Step ${index + 1}: ${label} (${step.connection.walkMinutes} min)`,
-        { sticky: true, className: "route-tooltip" }
-      );
-
-      this.routeLines.push(routeLine);
-
-      // Step number marker at midpoint
-      const midLat = (fromHotel.lat + toHotel.lat) / 2;
-      const midLng = (fromHotel.lng + toHotel.lng) / 2;
-      const stepMarker = L.marker([midLat, midLng], {
-        icon: L.divIcon({
-          className: "step-number-marker",
-          html: `<div class="step-num">${index + 1}</div>`,
-          iconSize: [24, 24],
-          iconAnchor: [12, 12],
-        }),
-      }).addTo(this.map);
-      this.routeMarkers.push(stepMarker);
-    });
-
-    // Highlight start and end with special markers
-    const startHotel = this.data.hotels.find((h) => h.id === route.from);
-    const endHotel = this.data.hotels.find((h) => h.id === route.to);
-
-    if (startHotel?.lat) {
-      const startMarker = L.marker([startHotel.lat, startHotel.lng], {
-        icon: L.divIcon({
-          className: "route-endpoint-marker",
-          html: `<div class="endpoint start-marker">START</div>`,
-          iconSize: [50, 20],
-          iconAnchor: [25, 30],
-        }),
-      }).addTo(this.map);
-      this.routeMarkers.push(startMarker);
-    }
-
-    if (endHotel?.lat) {
-      const endMarker = L.marker([endHotel.lat, endHotel.lng], {
-        icon: L.divIcon({
-          className: "route-endpoint-marker",
-          html: `<div class="endpoint end-marker">END</div>`,
-          iconSize: [50, 20],
-          iconAnchor: [25, 30],
-        }),
-      }).addTo(this.map);
-      this.routeMarkers.push(endMarker);
-    }
-
-    // Fit map to show entire route
-    if (allPoints.length > 0) {
-      const bounds = L.latLngBounds(allPoints);
-      this.map.fitBounds(bounds, { padding: [60, 60], maxZoom: 16 });
-    }
+    this.showSteps(route.steps);
   }
 
-  /**
-   * Display a multi-stop route on the map with all segments.
-   */
-  showMultiStopRoute(multiRoute) {
+  showMultiStopRoute(route) {
+    this.showSteps(route.segments.flatMap(s => s.steps));
+  }
+
+  async showSteps(steps) {
     this.clearRoute();
-    if (!multiRoute || multiRoute.segments.length === 0) return;
+    const hotels = new Map(this.data.hotels.map(h => [h.id, h]));
+    this.steps = steps.map(step => ({
+      from: hotels.get(step.from), to: hotels.get(step.to), type: step.connection.type,
+      walking: ["pedestrian_bridge","sidewalk","indoor_walkway"].includes(step.connection.type),
+    }));
+    if (!this.steps.length) return;
+    this.selector.replaceChildren(new Option("Entire route", "-1"));
+    this.steps.forEach((s,i) => this.selector.add(new Option(
+      `${i+1}. ${s.from.name} → ${s.to.name}`, i)));
+    this.selector.parentElement.hidden = false;
+    const walk = this.steps.filter(s => s.walking);
+    this.state = walk.length ? "loading" : "done";
+    this.drawSteps();
+    if (!walk.length) return;
 
-    const allPoints = [];
-    let globalStepIndex = 0;
-
-    // Draw each segment
-    for (const segment of multiRoute.segments) {
-      segment.steps.forEach((step, index) => {
-        const fromHotel = this.data.hotels.find((h) => h.id === step.from);
-        const toHotel = this.data.hotels.find((h) => h.id === step.to);
-        if (!fromHotel?.lat || !toHotel?.lat) return;
-
-        const from = [fromHotel.lat, fromHotel.lng];
-        const to = [toHotel.lat, toHotel.lng];
-
-        if (globalStepIndex === 0) allPoints.push(from);
-        allPoints.push(to);
-
-        const outline = L.polyline([from, to], {
-          color: "#ffffff",
-          weight: 8,
-          opacity: 0.3,
-        }).addTo(this.map);
-        this.routeLines.push(outline);
-
-        const style = this._getConnectionLineStyle(step.connection.type);
-        const routeLine = L.polyline([from, to], {
-          color: style.color,
-          weight: 6,
-          opacity: 0.9,
-          dashArray: style.dashArray,
-        }).addTo(this.map);
-
-        const label = StripPathfinder.connectionLabel(step.connection.type);
-        routeLine.bindTooltip(
-          `Step ${globalStepIndex + 1}: ${label} (${step.connection.walkMinutes} min)`,
-          { sticky: true, className: "route-tooltip" }
-        );
-        this.routeLines.push(routeLine);
-
-        globalStepIndex++;
+    const request = this.request = new AbortController();
+    const timeout = setTimeout(() => request.abort(), 25000);
+    try {
+      const network = await Walkways.load(walk.flatMap(s => [s.from, s.to]), request.signal);
+      if (this.request !== request) return;
+      const cards = document.querySelectorAll("#route-results .route-step");
+      this.steps.forEach((step,i) => {
+        if (!step.walking) return;
+        const g = step.geometry = network.route(step.from,step.to,step.type);
+        const link = cards[i]?.querySelector("a.maps-link");
+        if (!g || !link) return;
+        const url = new URL(link.href);
+        const coords = n => [n.lat,n.lng].join(",");
+        if (g.exit) url.searchParams.set("origin", coords(g.path[0]));
+        if (g.entry) url.searchParams.set("destination", coords(g.path.at(-1)));
+        link.href = url.href;
       });
+      this.state = "done";
+    } catch {
+      if (this.request !== request) return;
+      this.state = "error";
+    } finally {
+      clearTimeout(timeout);
     }
+    this.drawSteps();
+  }
 
-    // Mark all waypoint stops
-    for (let i = 0; i < multiRoute.stops.length; i++) {
-      const hotel = this.data.hotels.find((h) => h.id === multiRoute.stops[i]);
-      if (!hotel?.lat) continue;
-
-      let labelText, className;
-      if (i === 0) {
-        labelText = "START";
-        className = "start-marker";
-      } else if (i === multiRoute.stops.length - 1) {
-        labelText = "END";
-        className = "end-marker";
-      } else {
-        labelText = `STOP ${i}`;
-        className = "waypoint-marker";
+  drawSteps() {
+    this.layer.clearLayers();
+    const selected = Number(this.selector.value);
+    const visible = selected < 0 ? this.steps : [this.steps[selected]];
+    const bounds = [];
+    let mapped = 0, meters = 0, approximate = false;
+    for (const step of visible) {
+      const g = step.geometry;
+      if (!g) {
+        bounds.push(step.from, step.to);
+        if (visible.length === 1) {
+          for (const [hotel, direction] of [[step.from,"top"], [step.to,"bottom"]]) {
+            L.tooltip({permanent:true, direction, className:"walk-label", offset:[0,direction === "top" ? -10 : 10]})
+              .setLatLng(hotel).setContent(hotel.name).addTo(this.layer);
+          }
+        }
+        continue;
       }
-
-      const marker = L.marker([hotel.lat, hotel.lng], {
-        icon: L.divIcon({
-          className: "route-endpoint-marker",
-          html: `<div class="endpoint ${className}">${labelText}</div>`,
-          iconSize: [60, 20],
-          iconAnchor: [30, 30],
-        }),
-      }).addTo(this.map);
-      this.routeMarkers.push(marker);
+      mapped++;
+      meters += g.meters;
+      approximate ||= !g.exit || !g.entry;
+      const coords = g.path.map(n => [n.lat,n.lng]);
+      bounds.push(...coords);
+      const color = step.type === "indoor_walkway" ? "#5ee6a5" :
+        step.type === "pedestrian_bridge" ? "#ffae53" : "#66d7ff";
+      L.polyline(coords, {color:"#101522", weight:9}).addTo(this.layer);
+      L.polyline(coords, {color, weight:5}).addTo(this.layer)
+        .bindTooltip(`${step.from.name} → ${step.to.name} · ${Math.round(g.meters)} m`)
+        .on("click", () => this.focusStep(this.steps.indexOf(step)));
+      const label = (point, hotel, door, action, direction) => {
+        const level = door && point.tags.level != null ? " · Level " + point.tags.level : "";
+        const text = document.createElement("span");
+        text.textContent = door ? action + " · " + hotel.name + level : "Near " + hotel.name;
+        const marker = L.circleMarker(point, {
+          color, radius:7, weight:3, fillColor:door ? color : "#101522", fillOpacity:1,
+        }).addTo(this.layer);
+        marker.bindTooltip(text, {permanent:visible.length === 1, direction, className:"walk-label"});
+      };
+      label(g.path[0], step.from, g.exit, "Exit", "top");
+      label(g.path.at(-1), step.to, g.entry, "Enter", "bottom");
     }
-
-    if (allPoints.length > 0) {
-      const bounds = L.latLngBounds(allPoints);
-      this.map.fitBounds(bounds, { padding: [60, 60], maxZoom: 16 });
+    const walking = visible.filter(s => s.walking).length;
+    let note = "";
+    if (!walking) note = "Transit segment. Follow station signs and the written instructions.";
+    else if (this.state === "loading") note = "Finding connected pedestrian paths…";
+    else if (this.state === "error") note = "Walking data unavailable. Pins show properties only. Use the directions above.";
+    else if (!mapped) note = "No connected path found for this section. Pins show properties only. Follow the written directions and posted signs.";
+    else {
+      note = `${mapped} of ${walking} walking sections mapped · ${Math.round(meters)} m shown. `;
+      if (approximate) note += "Hollow dots are nearby paths, not confirmed doors. ";
+      if (mapped < walking || visible.length > 1) note += "Gaps are unmapped or transit. ";
+      note += "OpenStreetMap data may differ from signs or current access.";
     }
+    this.summary.textContent = note;
+    if (bounds.length) this.map.fitBounds(bounds, {padding:[42,65], maxZoom:19});
+  }
+
+  focusStep(index) {
+    if (!this.steps[index]) return;
+    if (this.selector.value === String(index)) return;
+    this.selector.value = String(index);
+    this.drawSteps();
   }
 
   clearRoute() {
-    for (const line of this.routeLines) {
-      this.map.removeLayer(line);
-    }
-    for (const marker of this.routeMarkers) {
-      this.map.removeLayer(marker);
-    }
-    this.routeLines = [];
-    this.routeMarkers = [];
+    this.request?.abort();
+    this.request = null;
+    this.layer.clearLayers();
+    this.steps = [];
+    this.selector.parentElement.hidden = true;
+    this.summary.textContent = "Select two resorts to see mapped walking paths.";
   }
 
   setAsStart(hotelId) {

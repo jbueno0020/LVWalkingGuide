@@ -1366,3 +1366,11 @@ body {
 .maps-note { margin: .35rem 0; }
 .step-header { flex-wrap: wrap; }
 .step-details, .input-group { min-width: 0; }
+
+#walk-summary { scroll-margin-top: 1rem; }
+#walk-selector { margin-bottom: .8rem; }
+#walk-step { width: 100%; padding: .65rem; color: var(--text); background: var(--dark); border-radius: 8px; }
+.walk-label { font-weight: 600; white-space: normal; text-align: center; width: max-content; max-width: 145px; }
+.show-path { background: var(--gold-light); color: var(--dark); border: 0; cursor: pointer; }
+.plan-search { display: block; color: #a7d9ff; font-size: .85rem; padding: .5rem 0; }
+.plan-links summary { cursor: pointer; color: var(--gold-light); padding-top: .6rem; font-size: .9rem; }

@@ -106,7 +106,8 @@
       </nav>
 
       <div class="tab-panel active" id="tab-interactive-map">
-        <p class="guide-note">Lines show the order of stops. Use the step directions for entrances and crossings.</p>
+        <div id="walk-summary" class="guide-note" role="status">Select two resorts to see mapped walking paths.</div>
+        <div id="walk-selector" hidden><label for="walk-step">Map view</label><select id="walk-step"></select></div>
         <div id="leaflet-map"></div>
       </div>
 
@@ -131,6 +132,7 @@
           crossorigin=""></script>
   <script src="js/data.js"></script>
   <script src="js/pathfinder.js"></script>
+  <script src="js/walkways.js"></script>
   <script src="js/map.js"></script>
   <script src="js/app.js"></script>
 
